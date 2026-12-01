@@ -46,6 +46,16 @@ jobs:
             exit 1
           fi
 
+          if [ ! -f "cfg/fds.cfg" ] || [ ! -f "cfg/nrom_nes.cfg" ]; then
+            echo "Error: cfg/fds.cfg or cfg/nrom_nes.cfg not found in cfg/"
+            exit 1
+          fi
+
+          if [ ! -f "src/crt0.s" ]; then
+            echo "Error: src/crt0.s not found"
+            exit 1
+          fi
+
           echo "Using source file: $MAIN_SRC"
           rm -rf build dist
           mkdir -p build dist
