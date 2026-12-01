@@ -48,67 +48,7 @@ jobs:
 
           echo "Using source file: $MAIN_SRC"
           rm -rf build dist
-          mkdir -p build dist cfg src
-
-          python3 - << 'PYEOF'
-import os
-
-if not os.path.exists("cfg/nrom_nes.cfg"):
-    with open("cfg/nrom_nes.cfg", "w", newline="\n") as f:
-        f.write("""MEMORY {
-    ZP:     start = $0000, size = $0100, type = rw, define = yes;
-    HEADER: start = $0000, size = $0010, file = %O, fill = yes;
-    OAM:    start = $0200, size = $0100, type = rw, define = yes;
-    RAM:    start = $0300, size = $0500, type = rw, define = yes;
-    PRG:    start = $8000, size = $8000, file = %O, fill = yes, define = yes;
-    CHR:    start = $0000, size = $2000, file = %O, fill = yes;
-}
-SEGMENTS {
-    ZEROPAGE: load = ZP,     type = zp;
-    HEADER:   load = HEADER, type = ro;
-    STARTUP:  load = PRG,    type = ro,  define = yes;
-    CODE:     load = PRG,    type = ro,  define = yes;
-    RODATA:   load = PRG,    type = ro,  define = yes;
-    DATA:     load = PRG,    run = RAM,  type = rw,  define = yes;
-    BSS:      load = RAM,    type = bss, define = yes;
-    VECTORS:  load = PRG,    type = ro,  start = $FFFA;
-    CHARS:    load = CHR,    type = ro;
-}
-""")
-
-if not os.path.exists("cfg/fds.cfg"):
-    with open("cfg/fds.cfg", "w", newline="\n") as f:
-        f.write("""MEMORY {
-    ZP:       start = $0000, size = $0100, type = rw, define = yes;
-    HEADER:   start = $0000, size = $0010, file = %O, fill = yes;
-    OAM:      start = $0200, size = $0100, type = rw, define = yes;
-    RAM:      start = $0300, size = $0500, type = rw, define = yes;
-    FDS_META: start = $0000, size = $005A, file = %O, fill = yes;
-    PRG:      start = $6000, size = $7F00, file = %O, fill = yes, define = yes;
-    CHR:      start = $0000, size = $2000, file = %O, fill = yes;
-    PAD:      start = $0000, size = $60A6, file = %O, fill = yes;
-}
-SEGMENTS {
-    ZEROPAGE:      load = ZP,       type = zp;
-    HEADER:        load = HEADER,   type = ro;
-    FDS_INFO:      load = FDS_META, type = ro;
-    FDS_FILECOUNT: load = FDS_META, type = ro;
-    FDS_HDR_PRG:   load = FDS_META, type = ro;
-    STARTUP:       load = PRG,      type = ro,  define = yes;
-    CODE:          load = PRG,      type = ro,  define = yes;
-    RODATA:        load = PRG,      type = ro,  define = yes;
-    DATA:          load = PRG,      run = RAM,  type = rw,  define = yes;
-    BSS:           load = RAM,      type = bss, define = yes;
-    FDS_HDR_CHR:   load = CHR,      type = ro;
-    CHARS:         load = CHR,      type = ro;
-}
-""")
-PYEOF
-
-          if [ ! -f "src/crt0.s" ]; then
-            echo "Error: src/crt0.s missing"
-            exit 1
-          fi
+          mkdir -p build dist
 
           build_target() {
             def_flag="$1"
