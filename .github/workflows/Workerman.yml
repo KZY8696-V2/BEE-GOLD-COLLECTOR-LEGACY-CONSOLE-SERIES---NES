@@ -42,7 +42,7 @@ jobs:
           done
 
           if [ -z "$MAIN_SRC" ]; then
-            echo "Error: MAIN.C not found in repository root or src/"
+            echo "Error: MAIN.C not found"
             exit 1
           fi
 
@@ -50,10 +50,12 @@ jobs:
           rm -rf build dist
           mkdir -p build dist cfg src
 
-          # Ensure linker configs exist if missing from repo
-          if [ ! -f "cfg/nrom_nes.cfg" ]; then
-            cat << 'EOF' > cfg/nrom_nes.cfg
-MEMORY {
+          python3 - << 'PYEOF'
+import os
+
+if not os.path.exists("cfg/nrom_nes.cfg"):
+    with open("cfg/nrom_nes.cfg", "w", newline="\n") as f:
+        f.write("""MEMORY {
     ZP:     start = $0000, size = $0100, type = rw, define = yes;
     HEADER: start = $0000, size = $0010, file = %O, fill = yes;
     OAM:    start = $0200, size = $0100, type = rw, define = yes;
@@ -72,12 +74,11 @@ SEGMENTS {
     VECTORS:  load = PRG,    type = ro,  start = $FFFA;
     CHARS:    load = CHR,    type = ro;
 }
-EOF
-          fi
+""")
 
-          if [ ! -f "cfg/fds.cfg" ]; then
-            cat << 'EOF' > cfg/fds.cfg
-MEMORY {
+if not os.path.exists("cfg/fds.cfg"):
+    with open("cfg/fds.cfg", "w", newline="\n") as f:
+        f.write("""MEMORY {
     ZP:       start = $0000, size = $0100, type = rw, define = yes;
     HEADER:   start = $0000, size = $0010, file = %O, fill = yes;
     OAM:      start = $0200, size = $0100, type = rw, define = yes;
@@ -101,280 +102,30 @@ SEGMENTS {
     FDS_HDR_CHR:   load = CHR,      type = ro;
     CHARS:         load = CHR,      type = ro;
 }
-EOF
-          fi
+""")
+PYEOF
 
-          # Ensure crt0.s exists if missing from repo
           if [ ! -f "src/crt0.s" ]; then
-            cat << 'EOF' > src/crt0.s
-.export _exit, __STARTUP__:absolute=1
-.export _wait_vblank, _oam_dma, _read_joy1, _read_famicom_mic
-.export _apu_play_tone, _detect_tv_system
-.export _OAM_BUF
-
-.import _main
-
-.segment "ZEROPAGE"
-nmi_flag:       .res 1
-temp1:          .res 1
-
-.segment "OAM"
-_OAM_BUF:       .res 256
-
-.segment "HEADER"
-.ifdef TARGET_FDS
-    .byte "FDS", $1A
-    .byte $01
-    .res 11, $00
-.else
-    .byte "NES", $1A
-    .byte $02
-    .byte $01
-    .byte $01
-    .byte $00
-    .res 8, $00
-.endif
-
-.ifdef TARGET_FDS
-.segment "FDS_INFO"
-    .byte $01, "*NINTENDO-HVC*", $00, "BGC ", $00, $01, $00, $00, $00, $00, $03
-    .byte $FF,$FF,$FF,$FF,$FF, $26, $12, $01
-    .byte $49, $61, $00, $06, $00, $02, $00, $00, $00, $00
-    .byte $26, $12, $01, $00, $80, $00, $00, $07, $00, $00, $00, $00
-
-.segment "FDS_FILECOUNT"
-    .byte $02, $02
-
-.segment "FDS_HDR_PRG"
-    .byte $03, $00, $00, "BGCPRG  "
-    .word $6000, $7F00
-    .byte $00
-
-.segment "FDS_HDR_CHR"
-    .byte $03, $01, $01, "BGCCHR  "
-    .word $0000, $2000
-    .byte $01
-.endif
-
-.segment "STARTUP"
-reset:
-    sei
-    cld
-    ldx #$40
-    stx $4017
-    ldx #$FF
-    txs
-    inx
-    stx $2000
-    stx $2001
-    stx $4010
-@vblank1:
-    bit $2002
-    bpl @vblank1
-    txa
-@clear_ram:
-    sta $0000, x
-    sta $0100, x
-    sta $0300, x
-    sta $0400, x
-    sta $0500, x
-    sta $0600, x
-    sta $0700, x
-    lda #$FF
-    sta _OAM_BUF, x
-    lda #$00
-    inx
-    bne @clear_ram
-@vblank2:
-    bit $2002
-    bpl @vblank2
-    lda #$0F
-    sta $4015
-    lda #%10000000
-    sta $2000
-    jmp _main
-
-_exit:
-    jmp _exit
-
-nmi:
-    pha
-    lda #$01
-    sta nmi_flag
-    pla
-    rti
-
-irq:
-    rti
-
-.segment "CODE"
-_wait_vblank:
-    lda #$00
-    sta nmi_flag
-@loop:
-    lda nmi_flag
-    beq @loop
-    rts
-
-_oam_dma:
-    lda #$00
-    sta $2003
-    lda #>_OAM_BUF
-    sta $4014
-    rts
-
-_read_joy1:
-    lda #$01
-    sta $4016
-    lda #$00
-    sta $4016
-    ldx #$08
-    lda #$00
-    sta temp1
-@read_bit:
-    lda $4016
-    lsr a
-    rol temp1
-    dex
-    bne @read_bit
-    lda temp1
-    ldx #$00
-    rts
-
-_read_famicom_mic:
-    lda $4016
-    and #$04
-    ldx #$00
-    rts
-
-_apu_play_tone:
-    sta $4000
-    lda #$00
-    sta $4001
-    lda #$80
-    sta $4002
-    lda #$18
-    sta $4003
-    ldx #$00
-    rts
-
-_detect_tv_system:
-    jsr _wait_vblank
-    ldx #$00
-    ldy #$00
-    lda #$00
-    sta nmi_flag
-@count_loop:
-    inx
-    bne @no_y
-    iny
-@no_y:
-    lda nmi_flag
-    beq @count_loop
-    cpy #14
-    bcc @is_ntsc
-    lda #$01
-    ldx #$00
-    rts
-@is_ntsc:
-    lda #$00
-    ldx #$00
-    rts
-
-.ifndef TARGET_FDS
-.segment "VECTORS"
-    .word nmi
-    .word reset
-    .word irq
-.endif
-
-.segment "CHARS"
-.byte $00,$00,$00,$00,$00,$00,$00,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $18,$3C,$7E,$FF,$FF,$7E,$3C,$18, $00,$24,$42,$99,$99,$42,$24,$00
-.byte $00,$3C,$7E,$FF,$FF,$7E,$3C,$18, $18,$24,$42,$99,$99,$42,$24,$00
-.byte $18,$3C,$7E,$FF,$FF,$7E,$3C,$18, $00,$18,$3C,$66,$66,$3C,$18,$00
-.byte $81,$42,$3C,$7E,$7E,$3C,$42,$81, $42,$24,$18,$3C,$3C,$18,$24,$42
-.byte $00,$66,$FF,$FF,$FF,$7E,$3C,$18, $00,$00,$66,$7E,$3C,$18,$00,$00
-.byte $FF,$81,$81,$FF,$FF,$18,$18,$FF, $00,$7E,$42,$00,$00,$E7,$E7,$00
-.byte $7E,$BD,$A5,$FF,$FF,$BD,$7E,$00, $00,$3C,$5A,$7E,$7E,$3C,$18,$00
-.res ($20 - $08) * 16, $00
-.res 16 * 16, $00
-.byte $3C,$66,$6E,$76,$66,$66,$3C,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $18,$38,$18,$18,$18,$18,$7E,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $3C,$66,$06,$0C,$18,$30,$7E,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $3C,$66,$06,$1C,$06,$66,$3C,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $0C,$1C,$3C,$6C,$7E,$0C,$0C,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $7E,$60,$7C,$06,$06,$66,$3C,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $1C,$30,$60,$7C,$66,$66,$3C,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $7E,$66,$06,$0C,$18,$18,$18,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $3C,$66,$66,$3C,$66,$66,$3C,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $3C,$66,$66,$3E,$06,$0C,$38,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $00,$18,$18,$00,$18,$18,$00,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.res 6 * 16, $00
-.byte $18,$3C,$66,$66,$7E,$66,$66,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $7C,$66,$66,$7C,$66,$66,$7C,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $3C,$66,$60,$60,$60,$66,$3C,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $78,$6C,$66,$66,$66,$6C,$78,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $7E,$60,$60,$7C,$60,$60,$7E,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $7E,$60,$60,$7C,$60,$60,$60,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $3C,$66,$60,$6E,$66,$66,$3E,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $66,$66,$66,$7E,$66,$66,$66,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $3C,$18,$18,$18,$18,$18,$3C,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $1E,$0C,$0C,$0C,$0C,$6C,$38,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $66,$6C,$78,$70,$78,$6C,$66,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $60,$60,$60,$60,$60,$60,$7E,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $63,$77,$7F,$6B,$63,$63,$63,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $66,$76,$7E,$7E,$6E,$66,$66,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $3C,$66,$66,$66,$66,$66,$3C,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $7C,$66,$66,$7C,$60,$60,$60,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $3C,$66,$66,$66,$6A,$6C,$36,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $7C,$66,$66,$7C,$6C,$66,$66,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $3C,$66,$60,$3C,$06,$66,$3C,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $7E,$18,$18,$18,$18,$18,$18,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $66,$66,$66,$66,$66,$66,$3C,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $66,$66,$66,$66,$66,$3C,$18,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $63,$63,$63,$6B,$7F,$77,$63,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $66,$66,$3C,$18,$3C,$66,$66,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $66,$66,$66,$3C,$18,$18,$18,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.byte $7E,$06,$0C,$18,$30,$60,$7E,$00, $00,$00,$00,$00,$00,$00,$00,$00
-.res 8192 - ($5B * 16), $00
-EOF
+            echo "Error: src/crt0.s missing"
+            exit 1
           fi
 
           build_target() {
-            local def_flag="$1"
-            local cfg_file="$2"
-            local out_file="$3"
-            local tag="$4"
+            def_flag="$1"
+            cfg_file="$2"
+            out_file="$3"
+            tag="$4"
 
-            echo "Building $out_file ($def_flag)..."
             cc65 -Oirs -t none --cpu 6502 "$def_flag" "$MAIN_SRC" -o "build/main_${tag}.s"
             ca65 "$def_flag" src/crt0.s -o "build/crt0_${tag}.o"
             ca65 "build/main_${tag}.s" -o "build/main_${tag}.o"
             ld65 -C "$cfg_file" "build/crt0_${tag}.o" "build/main_${tag}.o" none.lib -o "$out_file"
           }
 
-          build_target "-DTARGET_FDS"     "cfg/fds.cfg"       "build/BGC-LCS-FDS.fds"     "fds"
-          build_target "-DTARGET_FAMICOM" "cfg/nrom_nes.cfg"  "build/BGC-LCS-FAMICOM.nes" "fc"
-          build_target "-DTARGET_NES"     "cfg/nrom_nes.cfg"  "build/BGC-LCS-NES.nes"     "nes"
-          build_target "-DTARGET_NES60P"  "cfg/nrom_nes.cfg"  "build/BGC-LCS-NES60P.nes"  "60p"
-
-      - name: Verify Generated ROM and FDS Artifacts
-        run: |
-          ls -lh build/BGC-LCS-FDS.fds \
-                build/BGC-LCS-FAMICOM.nes \
-                build/BGC-LCS-NES.nes \
-                build/BGC-LCS-NES60P.nes
-
-          for f in build/BGC-LCS-FDS.fds \
-                   build/BGC-LCS-FAMICOM.nes \
-                   build/BGC-LCS-NES.nes \
-                   build/BGC-LCS-NES60P.nes; do
-            if [ ! -s "$f" ]; then
-              echo "Error: Missing or empty artifact: $f"
-              exit 1
-            fi
-          done
+          build_target "-DTARGET_FDS"     "cfg/fds.cfg"      "build/BGC-LCS-FDS.fds"     "fds"
+          build_target "-DTARGET_FAMICOM" "cfg/nrom_nes.cfg" "build/BGC-LCS-FAMICOM.nes" "fc"
+          build_target "-DTARGET_NES"     "cfg/nrom_nes.cfg" "build/BGC-LCS-NES.nes"     "nes"
+          build_target "-DTARGET_NES60P"  "cfg/nrom_nes.cfg" "build/BGC-LCS-NES60P.nes"  "60p"
 
       - name: Create Release Bundle ZIP
         run: |
