@@ -30,10 +30,25 @@ jobs:
           ca65 --version
           ld65 --version
 
-      - name: Build All Four Chameleon Editions
+      - name: Locate MAIN.C and Build All Four Chameleon Editions
         run: |
+          MAIN_SRC=""
+          if [ -f "MAIN.C" ]; then
+            MAIN_SRC="MAIN.C"
+          elif [ -f "src/MAIN.C" ]; then
+            MAIN_SRC="src/MAIN.C"
+          elif [ -f "main.c" ]; then
+            MAIN_SRC="main.c"
+          elif [ -f "src/main.c" ]; then
+            MAIN_SRC="src/main.c"
+          else
+            echo "Error: MAIN.C not found in repository root or src/"
+            exit 1
+          fi
+
+          echo "Using C source: $MAIN_SRC"
           make clean
-          make all
+          make all MAIN_SRC="$MAIN_SRC"
 
       - name: Verify Generated ROM and FDS Artifacts
         run: |
